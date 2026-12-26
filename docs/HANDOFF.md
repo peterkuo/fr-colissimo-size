@@ -43,3 +43,11 @@ node ..\webapp-kit\tools\stability-smoke.mjs fr-colissimo-size
 ## 已測項目與結果、實機待測項目
 - 已測：`tools/verify.mjs`（含 2026 法國費率/尺寸規則單元測試、離線單檔、SW 快取隔離、18 語系清單名稱）、`stability-lint.mjs`、`stability-smoke.mjs`（桌面 `1280×800` + 手機 `390×844` + `mobile-landscape` + 損毀 `localStorage` + 離線操作 + 連點防呆）。
 - 待實機確認：GH 發布員上線後的 iPhone Safari 加入主畫面、Android Chrome 安裝與線上 GoatCounter 入帳核對。
+
+## GitHub 發布紀錄（GH 發布員）
+- **發布時間**：2026-12-26T10:21:21.434Z
+- **GitHub 儲存庫**：https://github.com/peterkuo/fr-colissimo-size（Public，分支 `main`）
+- **Pages 來源**：`main` 根目錄（`/`）
+- **正式網址**：https://peterkuo.github.io/fr-colissimo-size/
+- **發布版號**：v001
+- **公關佇列**：已透過 `publish-app.mjs fr-colissimo-size --sync --queue` 投遞至 `webApps` 待合批收錄。
