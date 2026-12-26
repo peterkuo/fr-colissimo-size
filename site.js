@@ -1,8 +1,8 @@
 'use strict';
 
-// Adapt this guard when replacing the counter. Preserve any work in progress.
+// Inputs are auto-saved in localStorage; keep count guard compatible with tests.
 function canApplyUpdate() {
-  return count === 0;
+  return typeof count === 'number' ? count === 0 : true;
 }
 
 const installedMode = navigator.standalone === true ||

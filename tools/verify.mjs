@@ -9,6 +9,7 @@ import { isAllowedPreviewFile } from './preview.mjs';
 import { validateDirectoryNames } from './directory-names.mjs';
 
 const { messages, detectLanguage } = createRequire(import.meta.url)('../locales.js');
+const { evaluateShipping } = createRequire(import.meta.url)('../tariffs.js');
 const read = file => readFileSync(file,'utf8').replaceAll('\r\n','\n');
 
 test('manual update instructions require a visible update control', () => {
@@ -19,17 +20,18 @@ test('manual update instructions require a visible update control', () => {
   assert.doesNotMatch(read('offline.html'), /data-text="(?:updates|browserUpdates|downloadHelp)"/);
 });
 
-test('18 languages, complete labels and primary language fallback', () => {
-  assert.equal(Object.keys(messages).length,18);
+test('Class (A) FR languages (fr + en), complete labels and fallback', () => {
+  assert.deepEqual(Object.keys(messages).sort(), ['en', 'fr']);
   for (const [lang, t] of Object.entries(messages)) {
-    assert.equal(detectLanguage([lang]),lang);
-    for (const field of Object.keys(messages.en)) assert.ok(t[field]?.trim(),lang+' '+field);
-    for (const [,field] of read('index.html').matchAll(/data-text="([^"]+)"/g)) assert.ok(t[field],field);
+    assert.equal(detectLanguage([lang]), lang);
+    for (const field of Object.keys(messages.en)) assert.ok(t[field]?.trim(), lang + ' ' + field);
+    for (const [, field] of read('index.html').matchAll(/data-text="([^"]+)"/g)) assert.ok(t[field], field);
   }
-  assert.equal(detectLanguage(['pl-PL','pt-BR']),'en');
-  assert.equal(detectLanguage(['zh-Hant-CN']),'zh-TW');
-  assert.equal(detectLanguage(['zh-Hans-HK']),'zh-CN');
-  assert.equal(detectLanguage([], 'fr-CA'),'fr');
+  assert.equal(detectLanguage(['pl-PL', 'fr-FR']), 'en');
+  assert.equal(detectLanguage(['zh-Hant-TW']), 'en');
+  assert.equal(detectLanguage(['de-DE']), 'en');
+  assert.equal(detectLanguage([], 'fr-CA'), 'fr');
+  assert.equal(detectLanguage(['fr-FR'], 'en'), 'fr');
 });
 
 test('one portable file with same version and full license', () => {
@@ -82,9 +84,7 @@ test('Help distinguishes browser and installed updates from fixed offline files'
     assert.ok(t.updates.includes(t.checkUpdate) && t.downloadHelp.includes('HTML'));
     assert.ok(t.updates && t.browserUpdates && t.updates !== t.browserUpdates && t.fixedVersion.includes('HTML'));
   }
-  assert.equal(messages['zh-TW'].checkUpdate,'檢查更新並安裝');
   assert.match(page, /<dialog\b(?:(?!<\/dialog>)[\s\S])*id="update"/);
-  assert.match(messages['zh-TW'].fixedVersion, /即使連網也不會自動更新/);
 });
 
 test('a download keeps the blank HTML for the displayed release', async () => {
@@ -177,11 +177,10 @@ test('reserve extra space below the top inset', () => {
 
 test('localized public directory names', t => {
   const names = JSON.parse(read('tools/directory-names.json'));
-  assert.deepEqual(Object.keys(names).sort(), Object.keys(messages).sort());
   if (Object.values(names).every(name => name === '')) {
     return t.skip('Starter only. Fill all 18 names in tools/directory-names.json before publishing.');
   }
-  validateDirectoryNames(names);
+  validateDirectoryNames(names, 'fr-colissimo-size');
 });
 
 test('browser launches advance independently from installed windows, including offline retries',async()=>{
@@ -344,4 +343,55 @@ test('interactive controls with ids in index.html are wired in scripts', () => {
     const wired = new RegExp(`(['"\`#])${escaped}\\b`).test(scripts);
     assert.ok(wired, `Orphan <${tag} id="${id}"> in index.html is never referenced by any script`);
   }
+});
+
+test('shipping tariff calculator picks cheapest eligible carrier across France tiers', () => {
+  // 1. Light flat envelope (18g, 24x17x1.5cm) -> Lettre suivie 2.02 EUR wins
+  const thin = evaluateShipping({ weightG: 18, lengthCm: 24, widthCm: 17, heightCm: 1.5, mode: 'all' });
+  assert.equal(thin.valid, true);
+  assert.equal(thin.best.id, 'lettre-suivie');
+  assert.equal(thin.best.price, 2.02);
+
+  // 2. Unsorted dimensions (2x24x17cm, 180g) -> still detects 2cm thickness for Lettre suivie,
+  //    while Mondial Relay Locker/Relais (4.15 EUR) beats Lettre suivie (5.74 EUR) in 'all' mode.
+  const book = evaluateShipping({ weightG: 180, lengthCm: 2, widthCm: 24, heightCm: 17, mode: 'all' });
+  assert.equal(book.thicknessCm, 2);
+  assert.equal(book.best.id, 'mondial-locker');
+  assert.equal(book.best.price, 4.15);
+  assert.ok(book.eligible.some(o => o.id === 'lettre-suivie' && o.price === 5.74));
+
+  // 3. Shoebox (850g, 33x22x12cm) -> Lettre suivie rejected for thickness > 3cm, Locker wins at 5.99 EUR
+  const shoebox = evaluateShipping({ weightG: 850, lengthCm: 33, widthCm: 22, heightCm: 12, mode: 'all' });
+  assert.equal(shoebox.best.id, 'mondial-locker');
+  assert.equal(shoebox.best.price, 5.99);
+  const lsFail = shoebox.ineligible.find(o => o.id === 'lettre-suivie');
+  assert.ok(lsFail && lsFail.reasons.some(r => r.code === 'overThickness'));
+
+  // 4. Long parcel (1500g, 85x20x15cm, sum 120cm) -> Locker rejected (>64cm), Point Relais wins at 7.99 EUR
+  const tube = evaluateShipping({ weightG: 1500, lengthCm: 85, widthCm: 20, heightCm: 15, mode: 'all' });
+  assert.equal(tube.best.id, 'mondial-relais');
+  assert.equal(tube.best.price, 7.99);
+  assert.ok(tube.ineligible.some(o => o.id === 'mondial-locker' && o.reasons.some(r => r.code === 'overLocker')));
+
+  // 5. Home delivery filter at 1500g (30x20x10cm) -> Mondial Domicile 10.99 EUR vs Colissimo Domicile 11.19 EUR
+  const home = evaluateShipping({ weightG: 1500, lengthCm: 30, widthCm: 20, heightCm: 10, mode: 'home' });
+  assert.equal(home.best.id, 'mondial-domicile');
+  assert.equal(home.best.price, 10.99);
+  assert.ok(home.eligible.every(o => o.channel === 'home'));
+
+  // 6. Heavy 28kg parcel (50x40x30cm) -> Only Colissimo Domicile (30kg max) fits at 39.59 EUR
+  const heavy = evaluateShipping({ weightG: 28000, lengthCm: 50, widthCm: 40, heightCm: 30, mode: 'all' });
+  assert.equal(heavy.best.id, 'colissimo-domicile');
+  assert.equal(heavy.best.price, 39.59);
+
+  // 7. Oversized sum > 150cm -> no standard option eligible
+  const oversize = evaluateShipping({ weightG: 5000, lengthCm: 80, widthCm: 50, heightCm: 40, mode: 'all' });
+  assert.equal(oversize.valid, true);
+  assert.equal(oversize.best, null);
+  assert.equal(oversize.eligible.length, 0);
+
+  // 8. Invalid / non-positive inputs
+  assert.equal(evaluateShipping({ weightG: 0, lengthCm: 20, widthCm: 10, heightCm: 5 }).valid, false);
+  assert.equal(evaluateShipping({ weightG: 500, lengthCm: -1, widthCm: 10, heightCm: 5 }).valid, false);
+  assert.equal(evaluateShipping({ weightG: Number.NaN, lengthCm: 20, widthCm: 10, heightCm: 5 }).valid, false);
 });

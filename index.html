@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="author" content="TaiOne">
   <meta name="theme-color" content="#f5f3ec">
-  <meta name="description" content="fr-colissimo-size — a simple offline counter for phones, tablets and desktops.">
+  <meta name="description" content="Offline France shipping comparator for La Poste Lettre suivie, Colissimo, and Mondial Relay dimensions and weight tiers.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="fr-colissimo-size">
-  <meta property="og:description" content="fr-colissimo-size — a simple offline counter for phones, tablets and desktops.">
-  <title>fr-colissimo-size</title>
+  <meta property="og:title" content="Colissimo &amp; Mondial Relay — France Shipping Finder">
+  <meta property="og:description" content="Compare La Poste Lettre suivie, Colissimo, and Mondial Relay dimensions and weight tiers offline to pick the cheapest option.">
+  <title>Colissimo &amp; Mondial Relay</title>
   <!-- web:head -->
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/app-192.png">
@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="./style.css">
   <script defer src="./version.js"></script>
   <script defer src="./locales.js"></script>
+  <script defer src="./tariffs.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./site.js"></script>
   <script defer src="./download.js"></script>
@@ -26,23 +27,124 @@
 <body>
   <main>
     <header>
-      <strong dir="ltr">fr-colissimo-size</strong>
-      <small id="version" dir="ltr"></small>
-      <select id="language" aria-label="Language"></select>
-      <button id="help" aria-label="Help" aria-haspopup="dialog">?</button>
+      <div class="brand">
+        <strong data-text="appTitle">Colissimo &amp; Relay</strong>
+        <small class="release-meta" dir="ltr">
+          <span id="version"></span> · <span class="beta-tag">Beta</span> <span class="author-tag">by TaiOne</span>
+        </small>
+      </div>
+      <div class="header-actions">
+        <select id="language" aria-label="Language"></select>
+        <button id="help" type="button" aria-label="Help" aria-haspopup="dialog">?</button>
+      </div>
     </header>
-    <output id="value" dir="ltr">0</output>
-    <section dir="ltr">
-      <button id="subtract" aria-label="−1">−</button>
-      <button id="add" aria-label="+1">+</button>
+
+    <div id="errorBanner" class="error-banner" role="alert" hidden>
+      <span data-text="errorRecoveryTitle">Something went wrong</span>
+      <button id="recoverBtn" type="button" data-text="errorRecoveryAction">Reset saved data</button>
+    </div>
+
+    <section class="card inputs-card" aria-label="Parcel details">
+      <div class="region-row">
+        <span class="region-pill" data-text="regionTag">France métropolitaine · 2026 est.</span>
+      </div>
+
+      <div class="presets-block">
+        <span class="field-label" data-text="presetsLabel">Quick examples</span>
+        <div class="presets-row">
+          <button id="presetLetter" type="button" class="pill-btn" data-text="presetLetter">Flat book (180 g)</button>
+          <button id="presetShoebox" type="button" class="pill-btn" data-text="presetShoebox">Shoebox (850 g)</button>
+          <button id="presetLarge" type="button" class="pill-btn" data-text="presetLarge">Large box (4.5 kg)</button>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field-group weight-group">
+          <label for="weight" class="field-label" data-text="weightLabel">Parcel weight</label>
+          <div class="weight-input-wrap">
+            <input id="weight" type="number" inputmode="decimal" min="0.01" step="any" value="850">
+            <div class="unit-switch" role="group" aria-label="Weight unit">
+              <button id="unitG" type="button" class="seg-btn active" aria-pressed="true" data-text="unitG">g</button>
+              <button id="unitKg" type="button" class="seg-btn" aria-pressed="false" data-text="unitKg">kg</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <span class="field-label" data-text="dimsLabel">Dimensions (cm) — any order</span>
+        <div class="dims-grid">
+          <label class="dim-cell">
+            <span data-text="dimL">Length</span>
+            <input id="dimL" type="number" inputmode="decimal" min="0.1" step="any" value="33">
+          </label>
+          <label class="dim-cell">
+            <span data-text="dimW">Width</span>
+            <input id="dimW" type="number" inputmode="decimal" min="0.1" step="any" value="22">
+          </label>
+          <label class="dim-cell">
+            <span data-text="dimH">Height</span>
+            <input id="dimH" type="number" inputmode="decimal" min="0.1" step="any" value="12">
+          </label>
+        </div>
+      </div>
+
+      <div class="controls-footer">
+        <div class="mode-switch" role="group" aria-label="Delivery mode">
+          <button id="modeAll" type="button" class="seg-btn active" aria-pressed="true" data-text="modeAll">All options</button>
+          <button id="modeRelay" type="button" class="seg-btn" aria-pressed="false" data-text="modeRelay">Relay / Locker</button>
+          <button id="modeHome" type="button" class="seg-btn" aria-pressed="false" data-text="modeHome">Home / Mailbox</button>
+        </div>
+        <button id="reset" type="button" class="ghost-btn" data-text="resetBtn">Reset</button>
+      </div>
     </section>
-    <button id="reset" data-text="clear">Clear</button>
+
+    <section class="card hero-card" aria-live="polite">
+      <div id="heroContent" class="hero-content">
+        <div class="hero-top">
+          <span id="heroBadge" class="hero-badge" data-text="bestBadge">Cheapest</span>
+          <span id="heroMetrics" class="hero-metrics" dir="ltr"></span>
+        </div>
+        <div class="hero-main">
+          <div class="hero-title-wrap">
+            <div id="heroCarrier" class="hero-carrier"></div>
+            <div id="heroService" class="hero-service"></div>
+            <div id="heroSub" class="hero-sub"></div>
+          </div>
+          <output id="heroPrice" class="hero-price" dir="ltr">—</output>
+        </div>
+        <div class="hero-actions">
+          <span id="heroSavings" class="hero-savings"></span>
+          <button id="share" type="button" class="primary-btn" data-text="shareBtn">Copy / Share</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card list-card" aria-label="Carrier comparison">
+      <div id="resultsList" class="results-list"></div>
+    </section>
+
+    <aside class="disclaimer" aria-label="Disclaimer">
+      <strong data-text="disclaimerTitle">Offline reference only (France métropolitaine)</strong>
+      <p data-text="disclaimerBody"></p>
+    </aside>
   </main>
+
   <dialog aria-labelledby="guide">
     <form method="dialog">
       <h2 id="guide" data-text="help">Help</h2>
       <button id="close" aria-label="Close">×</button>
     </form>
+
+    <section class="help-guide">
+      <h3 data-text="helpHowTitle">How it compares</h3>
+      <p data-text="helpHow1"></p>
+      <p data-text="helpHow2"></p>
+      <p data-text="helpHow3"></p>
+      <h3 data-text="helpSourcesTitle">Tariff sources &amp; disclaimer</h3>
+      <p data-text="helpSourcesBody"></p>
+    </section>
+
     <!-- web:install -->
     <button id="update" type="button" data-text="checkUpdate" hidden>Check for updates and install</button>
     <p data-text="browserUpdates"></p>
@@ -64,6 +166,7 @@
     <h3>Android</h3>
     <p data-text="installAndroid"></p>
     <!-- /web:install -->
+
     <footer>
       <p data-text="author"></p>
       <div class="footer-links">
